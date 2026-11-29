@@ -60,6 +60,13 @@ a{color:#62e6c5}
 
 <p id="messageStatus" class="status"></p>
 <div id="messages"></div>
+<section id="albarkaOrdersPanel" class="panel">
+<h2>ALBARKA Bread — Demo Orders</h2>
+<p class="subtitle">Order requests submitted through the ALBARKA concept demo. Customer details are visible to signed-in agency admins only.</p>
+<button id="refreshOrdersBtn">Refresh Orders</button>
+<p id="ordersSummary" class="status"></p>
+<div id="ordersList"></div>
+</section>
 </section>
 </div>
 
@@ -197,6 +204,31 @@ async function deleteMessage(id){
  await loadMessages();
 }
 
+
+const orderLabels={received:"New order received",reviewing:"Under review",confirmed:"Confirmed",out_for_delivery:"Out for delivery",delivered:"Delivered",cancelled:"Cancelled"};
+async function loadAlbarkaOrders(){
+ const summaryBox=document.getElementById("ordersSummary"),list=document.getElementById("ordersList");
+ if(!summaryBox||!list)return;
+ summaryBox.textContent="Loading orders...";list.replaceChildren();
+ const {data,error}=await client.from("albarka_orders").select("id,created_at,customer_name,phone,order_type,product_description,quantity,quantity_unit,delivery_town,delivery_area,delivery_address,delivery_notes,status").order("created_at",{ascending:false}).limit(100);
+ if(error){summaryBox.textContent="Orders could not be loaded: "+error.message;return;}
+ summaryBox.textContent=(data?.length||0)+" order(s) shown.";
+ if(!data||!data.length){list.textContent="No ALBARKA demo orders have been submitted yet.";return;}
+ data.forEach(item=>{
+  const card=document.createElement("article");card.className="message";
+  const title=document.createElement("h3");title.textContent=item.order_type==="wholesale"?"Wholesale / Reseller Order":"Retail / Home Delivery Order";
+  const details=document.createElement("p");details.textContent="Customer: "+item.customer_name+"\nPhone: "+item.phone+"\nProduct: "+item.product_description+"\nQuantity: "+item.quantity+" "+item.quantity_unit+"\nDelivery: "+item.delivery_town+", "+item.delivery_area+"\nAddress: "+item.delivery_address+"\nNotes: "+(item.delivery_notes||"None");
+  const date=document.createElement("div");date.className="date";date.textContent="Received: "+new Date(item.created_at).toLocaleString();
+  const state=document.createElement("p");state.textContent="Status: "+(orderLabels[item.status]||item.status);
+  const select=document.createElement("select");select.style.cssText="padding:10px;border-radius:6px;background:#0b1020;color:white;border:1px solid #39465e;max-width:100%;";
+  Object.entries(orderLabels).forEach(([value,label])=>{const option=document.createElement("option");option.value=value;option.textContent=label;option.selected=value===item.status;select.append(option);});
+  const save=document.createElement("button");save.textContent="Update status";save.onclick=async()=>{save.disabled=true;const {error:updateError}=await client.from("albarka_orders").update({status:select.value}).eq("id",item.id);if(updateError){save.disabled=false;state.textContent="Update failed: "+updateError.message;return;}await loadAlbarkaOrders();};
+  const call=document.createElement("a");call.href="tel:"+item.phone;call.textContent="Call customer";call.style.color="#62e6c5";
+  card.append(title,details,date,state,select,save,document.createElement("br"),call);list.append(card);
+ });
+}
+document.getElementById("refreshOrdersBtn")?.addEventListener("click",loadAlbarkaOrders);
+
 async function checkAdmin(){
  const {data,error}=await client.auth.getSession();
 
@@ -214,6 +246,7 @@ async function checkAdmin(){
 
  showDashboard();
  await loadMessages();
+ await loadAlbarkaOrders();
 }
 
 document.getElementById("loginBtn").addEventListener("click",async()=>{
